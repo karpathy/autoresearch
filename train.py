@@ -19,9 +19,20 @@ import torch.nn.functional as F
 
 from kernels import get_kernel
 cap = torch.cuda.get_device_capability()
-# varunneal's FA3 is Hopper only, use kernels-community on non-Hopper GPUs
-repo = "varunneal/flash-attention-3" if cap == (9, 0) else "kernels-community/flash-attn3"
-fa3 = get_kernel(repo).flash_attn_interface
+# FA3: Hopper uses varunneal/flash-attention-3; other NVIDIA GPUs try
+# kernels-community/flash-attn3. RTX 50-series (SM 12.0+) has no FA3
+# kernel image and can abort with a fatal CUDA error, so skip it.
+fa3 = None
+if cap[0] >= 12:
+    print(f"Skipping FA3 on CUDA capability {cap}; using PyTorch SDPA")
+else:
+    try:
+        repo = "varunneal/flash-attention-3" if cap == (9, 0) else "kernels-community/flash-attn3"
+        fa3 = get_kernel(repo).flash_attn_interface
+        print(f"Using Flash Attention 3 from {repo} (capability {cap})")
+    except Exception as e:
+        print(f"FA3 unavailable ({type(e).__name__}: {e}); falling back to PyTorch SDPA")
+        fa3 = None
 
 from prepare import MAX_SEQ_LEN, TIME_BUDGET, Tokenizer, make_dataloader, evaluate_bpb
 
@@ -90,8 +101,24 @@ class CausalSelfAttention(nn.Module):
         q, k = apply_rotary_emb(q, cos, sin), apply_rotary_emb(k, cos, sin)
         q, k = norm(q), norm(k)
 
-        y = fa3.flash_attn_func(q, k, v, causal=True, window_size=window_size)
-        y = y.contiguous().view(B, T, -1)
+        if fa3 is not None:
+            y = fa3.flash_attn_func(q, k, v, causal=True, window_size=window_size)
+            y = y.contiguous().view(B, T, -1)
+        else:
+            # SDPA expects (B, H, T, D). Preserve sliding-window + causal
+            # behaviour when FA3 is unavailable (e.g. SM 12.0).
+            qh, kh, vh = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+            left, right = window_size
+            if left < 0 or left >= T:
+                y = F.scaled_dot_product_attention(qh, kh, vh, is_causal=True)
+            else:
+                q_idx = torch.arange(T, device=q.device)
+                k_idx = torch.arange(T, device=q.device)
+                allow = (k_idx[None, :] <= q_idx[:, None] + right) & (k_idx[None, :] >= q_idx[:, None] - left)
+                attn_bias = torch.zeros((T, T), device=q.device, dtype=torch.float32)
+                attn_bias = attn_bias.masked_fill(~allow, float("-inf"))
+                y = F.scaled_dot_product_attention(qh, kh, vh, attn_mask=attn_bias)
+            y = y.transpose(1, 2).contiguous().view(B, T, -1)
         y = self.c_proj(y)
         return y
 
@@ -449,6 +476,15 @@ FINAL_LR_FRAC = 0.0     # final LR as fraction of initial
 # Model size
 DEPTH = 8               # number of transformer layers
 DEVICE_BATCH_SIZE = 128  # per-device batch size (reduce if OOM)
+
+# Optional 8GB consumer profile. Unset AUTORESEARCH_PROFILE to keep
+# the default H100-oriented hyperparameters above.
+if os.environ.get("AUTORESEARCH_PROFILE", "") == "8gb":
+    WINDOW_PATTERN = "L"
+    TOTAL_BATCH_SIZE = 2**14
+    WARMUP_RATIO = 0.05
+    DEPTH = 4
+    DEVICE_BATCH_SIZE = 8
 
 # ---------------------------------------------------------------------------
 # Setup: tokenizer, model, optimizer, dataloader
