@@ -481,7 +481,7 @@ DEVICE_BATCH_SIZE = 128  # per-device batch size (reduce if OOM)
 # the default H100-oriented hyperparameters above.
 if os.environ.get("AUTORESEARCH_PROFILE", "") == "8gb":
     WINDOW_PATTERN = "L"
-    TOTAL_BATCH_SIZE = 2**14
+    TOTAL_BATCH_SIZE = 2**15
     WARMUP_RATIO = 0.05
     DEPTH = 4
     DEVICE_BATCH_SIZE = 8
