@@ -87,6 +87,13 @@ I think these would be the reasonable hyperparameters to play with. Ask your fav
 - [jsegov/autoresearch-win-rtx](https://github.com/jsegov/autoresearch-win-rtx) (Windows)
 - [andyluo7/autoresearch](https://github.com/andyluo7/autoresearch) (AMD)
 
+
+## RTX 50-series and an optional 8GB profile
+
+Flash Attention 3 does not currently include a kernel for NVIDIA SM 12.0 (RTX 50-series). On those GPUs this code skips FA3 and uses PyTorch scaled-dot-product attention, including a sliding-window mask so the default `SSSL` pattern still applies. Other NVIDIA GPUs still try FA3 and fall back to SDPA if it cannot be loaded.
+
+To run on a single consumer GPU with 8GB of memory, set `AUTORESEARCH_PROFILE=8gb` when calling `prepare.py` and `train.py`. That profile uses the [TinyStories](https://huggingface.co/datasets/karpathy/tinystories-gpt4-clean) dataset and a smaller model (depth 5, sequence length 256, vocab 2048, 32K-token batch, matrix LR 0.02). Leave the variable unset to keep the default H100-oriented settings. Results are not comparable across profiles or GPUs.
+
 ## License
 
 MIT

@@ -44,6 +44,16 @@ VAL_SHARD = MAX_SHARD  # pinned validation shard (shard_06542)
 VAL_FILENAME = f"shard_{VAL_SHARD:05d}.parquet"
 VOCAB_SIZE = 8192
 
+# Optional 8GB consumer profile. Unset AUTORESEARCH_PROFILE to keep
+# the default H100-oriented constants above.
+if os.environ.get("AUTORESEARCH_PROFILE", "") == "8gb":
+    MAX_SEQ_LEN = 256
+    EVAL_TOKENS = 2 * 524288
+    VOCAB_SIZE = 2048
+    MAX_SHARD = 0
+    VAL_SHARD = 1
+    VAL_FILENAME = "shard_00001.parquet"
+
 # BPE split pattern (GPT-4 style, with \p{N}{1,2} instead of {1,3})
 SPLIT_PATTERN = r"""'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}+|\p{N}{1,2}| ?[^\s\p{L}\p{N}]++[\r\n]*|\s*[\r\n]|\s+(?!\S)|\s+"""
 
@@ -367,6 +377,59 @@ def evaluate_bpb(model, tokenizer, batch_size):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
+
+# --- Optional 8GB profile: TinyStories download + train/val split ---
+if os.environ.get("AUTORESEARCH_PROFILE", "") == "8gb":
+    _TS_URL = "https://huggingface.co/datasets/karpathy/tinystories-gpt4-clean/resolve/main/tinystories_gpt4_clean.parquet"
+    _TS_FILE = "tinystories_gpt4_clean.parquet"
+
+    def _split_tinystories(src, train_path, val_path, val_frac=0.02):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        pf = pq.ParquetFile(src)
+        tables = [pf.read_row_group(i) for i in range(pf.num_row_groups)]
+        table = pa.concat_tables(tables)
+        n = table.num_rows
+        n_val = max(1000, int(n * val_frac))
+        pq.write_table(table.slice(0, n - n_val), train_path)
+        pq.write_table(table.slice(n - n_val, n_val), val_path)
+        print(f"TinyStories split: train={n - n_val} val={n_val} cols={list(table.column_names)}")
+
+    def download_data(num_shards, download_workers=8):
+        os.makedirs(DATA_DIR, exist_ok=True)
+        src = os.path.join(DATA_DIR, _TS_FILE)
+        train_path = os.path.join(DATA_DIR, "shard_00000.parquet")
+        val_path = os.path.join(DATA_DIR, VAL_FILENAME)
+        if os.path.exists(train_path) and os.path.exists(val_path):
+            print(f"Data: TinyStories shards already ready at {DATA_DIR}")
+            return
+        if not os.path.exists(src):
+            print("Data: downloading TinyStories...")
+            ok = False
+            for attempt in range(1, 6):
+                try:
+                    response = requests.get(_TS_URL, stream=True, timeout=60)
+                    response.raise_for_status()
+                    tmp = src + ".tmp"
+                    with open(tmp, "wb") as f:
+                        for chunk in response.iter_content(chunk_size=1024 * 1024):
+                            if chunk:
+                                f.write(chunk)
+                    os.rename(tmp, src)
+                    ok = True
+                    break
+                except (requests.RequestException, OSError) as e:
+                    print(f" Attempt {attempt}/5 failed: {e}")
+                    if os.path.exists(src + ".tmp"):
+                        try:
+                            os.remove(src + ".tmp")
+                        except OSError:
+                            pass
+            if not ok:
+                raise SystemExit("Failed to download TinyStories")
+        _split_tinystories(src, train_path, val_path)
+        print(f"Data: TinyStories ready at {DATA_DIR}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Prepare data and tokenizer for autoresearch")
