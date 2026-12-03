@@ -483,8 +483,9 @@ if os.environ.get("AUTORESEARCH_PROFILE", "") == "8gb":
     WINDOW_PATTERN = "L"
     TOTAL_BATCH_SIZE = 2**15
     WARMUP_RATIO = 0.05
-    DEPTH = 4
+    DEPTH = 5
     DEVICE_BATCH_SIZE = 8
+    MATRIX_LR = 0.02
 
 # ---------------------------------------------------------------------------
 # Setup: tokenizer, model, optimizer, dataloader
