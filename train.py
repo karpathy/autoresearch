@@ -518,7 +518,7 @@ print(f"Gradient accumulation steps: {grad_accum_steps}")
 def get_lr_multiplier(progress):
     if progress < WARMUP_RATIO:
         return progress / WARMUP_RATIO if WARMUP_RATIO > 0 else 1.0
-    elif progress < 1.0 - WARMDOWN_RATIO:
+    elif progress < 1.0 - WARMDOWN_RATIO or WARMDOWN_RATIO <= 0:
         return 1.0
     else:
         cooldown = (1.0 - progress) / WARMDOWN_RATIO
