@@ -109,6 +109,9 @@ def download_data(num_shards, download_workers=8):
     with Pool(processes=workers) as pool:
         results = pool.map(download_single_shard, ids)
 
+    if not results[ids.index(VAL_SHARD)]:
+        raise RuntimeError(f"Failed to download {VAL_FILENAME}. Rerun prepare.py before training.")
+
     ok = sum(1 for r in results if r)
     print(f"Data: {ok}/{len(ids)} shards ready at {DATA_DIR}")
 
