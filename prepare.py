@@ -301,6 +301,7 @@ def make_dataloader(tokenizer, B, T, split, buffer_size=1000):
     cpu_targets = cpu_buffer[B * T:].view(B, T)
     inputs = gpu_buffer[:B * T].view(B, T)
     targets = gpu_buffer[B * T:].view(B, T)
+    copy_event = None
 
     while True:
         for row_idx in range(B):
@@ -331,9 +332,14 @@ def make_dataloader(tokenizer, B, T, split, buffer_size=1000):
                     row_buffer[row_idx, pos:pos + remaining] = torch.tensor(doc[:remaining], dtype=torch.long)
                     pos += remaining
 
+        if copy_event is not None:
+            copy_event.synchronize()
         cpu_inputs.copy_(row_buffer[:, :-1])
         cpu_targets.copy_(row_buffer[:, 1:])
         gpu_buffer.copy_(cpu_buffer, non_blocking=True)
+        if gpu_buffer.is_cuda:
+            copy_event = torch.cuda.Event()
+            copy_event.record()
         yield inputs, targets, epoch
 
 # ---------------------------------------------------------------------------
