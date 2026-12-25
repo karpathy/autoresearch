@@ -17,3 +17,27 @@ CLAUDE.md
 
 .agents/skills/autoresearch/skill.manifest.json
 
+# Local tool caches and coverage output
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Lab state created in a measured project
+.autolaboratory/
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Logs and OS junk
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
+
